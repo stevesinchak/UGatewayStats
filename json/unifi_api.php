@@ -22,11 +22,12 @@ function fetch_modern_wan_stats($unifi_connection, $site_id, $mode)
         'daily'   => 'period=MONTH',                              // 8-hour buckets
     ];
     if ($mode == 'monthly') {
-        // Calendar-month buckets (Network 11.0.89+) must start at midnight on the 1st in the controller's time zone, or the query is rejected
+        // Calendar-month buckets (Network 11.0.89+) must start and end at midnight on the 1st in the controller's time zone, or the query is rejected
         $sysinfo = $unifi_connection->stat_sysinfo();
         $tz = @timezone_open(!empty($sysinfo[0]->timezone) ? $sysinfo[0]->timezone : '') ?: timezone_open(date_default_timezone_get());
         $first = new DateTime('first day of this month midnight', $tz);
         $windows['monthly'] = 'start=' . ($first->modify('-11 months')->getTimestamp() * 1000);
+        $now = (new DateTime('first day of next month midnight', $tz))->getTimestamp() * 1000; // includes the current, partial month
     }
     if (!isset($windows[$mode])) return false;
 

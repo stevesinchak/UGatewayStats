@@ -34,4 +34,7 @@ fetch_modern_wan_stats($c, 'default', 'monthly');
 preg_match('/start=(\d+)/', end($c->paths), $sm);
 $start = (new DateTime('@' . ($sm[1] / 1000)))->setTimezone(new DateTimeZone('America/Chicago'));
 assert($start->format('d H:i:s') == '01 00:00:00');  // controller rejects month buckets not aligned to its local midnight
+preg_match('/end=(\d+)/', end($c->paths), $em);
+$end = (new DateTime('@' . ($em[1] / 1000)))->setTimezone(new DateTimeZone('America/Chicago'));
+assert($end->format('d H:i:s') == '01 00:00:00' && $end->getTimestamp() > time());
 echo "selfcheck OK\n";
