@@ -64,9 +64,10 @@ $debug=FALSE;
 
 ### Updates
 
-Similar to installation, you can run a git command from `UGatewayStats` sub-folder to pull down any updates:
+To update, `cd` to the `UGatewayStats` folder (for example, `/var/www/html/UGatewayStats`) and pull down the latest version:
 
 ```bash
+cd /var/www/html/UGatewayStats
 sudo git pull
 ```
 
