@@ -2,6 +2,9 @@
 require_once '../vendor/autoload.php';
 require_once '../config.php';
 
+// The API client reuses the controller login cookie kept in $_SESSION['unificookie'], so requests don't log in every time (UniFi OS rate-limits logins)
+session_start();
+
 function CustomErrorHandler($errno, $errstr, $errfile, $errline) {
     // do nothing, handle errors a different way for now
 }
@@ -110,6 +113,9 @@ if (!empty($mode))
                 break;
         }
         }
+
+        // Saved after the API calls so a cookie refreshed by an automatic re-login is kept
+        $_SESSION['unificookie'] = $unifi_connection->get_cookie();
 
         if ($no_permission)
         {
