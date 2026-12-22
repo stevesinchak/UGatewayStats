@@ -18,6 +18,14 @@ The following reports are provided for tracking WAN upload and download data usa
 - Network access to port 8443 or 443 on the UniFi Controller host from the web server hosting UGatewayStats. 
 - Local account on the UniFi Controller (no cloud UI accounts). 
 
+### UniFi Network 11 or newer
+
+Network 11 moved traffic statistics to a new statistics engine. UGatewayStats detects this and reads from the new engine automatically. Note the following:
+
+- The account needs the Network **Full Management** (Admin) role. **View Only** accounts can no longer read traffic statistics on Network 11.
+- UniFi does not migrate older history, so reports only show data from the upgrade to Network 11 onward.
+- The 5 Minute report covers 24 hours, and the Daily report covers 30 days. The Monthly report needs Network 11.0.89 or newer.
+
 ### Screenshots
 
 ![Screenshot 1](https://raw.githubusercontent.com/stevesinchak/UGatewayStats/main/Screenshot1.jpg)
