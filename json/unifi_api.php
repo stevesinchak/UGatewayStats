@@ -14,22 +14,13 @@ set_error_handler("CustomErrorHandler");
 // Network 11+ statistics engine: returns rows in the legacy shape the front end reads, or false on error
 function fetch_modern_wan_stats($unifi_connection, $site_id, $mode)
 {
-    $now = time() * 1000;
-    // There is no daily bucket: 'daily' sums the 8-hour buckets of a 30-day window per day
-    $windows = [
-        'minutes' => 'period=DAY',                                // 5-minute buckets
-        'hourly'  => 'period=WEEK',                               // hourly buckets
-        'daily'   => 'period=MONTH',                              // 8-hour buckets
+    $periods = [
+        'minutes' => 'DAY',    // 5-minute buckets
+        'hourly'  => 'WEEK',   // hourly buckets
+        'daily'   => 'MONTH',  // 8-hour buckets, summed per day (there is no daily bucket)
+        'monthly' => 'MONTH',  // 8-hour buckets, summed per month: calendar-month queries fail on Network 11 (alignment 400s, then HTTP 500)
     ];
-    if ($mode == 'monthly') {
-        // Calendar-month buckets (Network 11.0.89+) must start and end at midnight on the 1st in the controller's time zone, or the query is rejected
-        $sysinfo = $unifi_connection->stat_sysinfo();
-        $tz = @timezone_open(!empty($sysinfo[0]->timezone) ? $sysinfo[0]->timezone : '') ?: timezone_open(date_default_timezone_get());
-        $first = new DateTime('first day of this month midnight', $tz);
-        $windows['monthly'] = 'start=' . ($first->modify('-11 months')->getTimestamp() * 1000);
-        $now = (new DateTime('first day of next month midnight', $tz))->getTimestamp() * 1000; // includes the current, partial month
-    }
-    if (!isset($windows[$mode])) return false;
+    if (!isset($periods[$mode])) return false;
 
     // The series filter needs the site _id, not the short name in config.php
     $site_uuid = null;
@@ -38,24 +29,40 @@ function fetch_modern_wan_stats($unifi_connection, $site_id, $mode)
     }
     if ($site_uuid === null) return false;
 
-    $series = $unifi_connection->custom_api_request('/v2/api/stats/recent/series?' . $windows[$mode]
-        . '&end=' . $now
-        . '&schema=wanBySite'
-        . '&projection=' . rawurlencode('values(rxBytes,txBytes)')
-        . '&filter=' . rawurlencode("siteId.eq('" . $site_uuid . "')"));
-    if (!is_array($series)) return false;
+    // Monthly pages back through up to 12 30-day windows (about a year), stopping where the history ends
+    $pages = $mode == 'monthly' ? 12 : 1;
+    $end = time() * 1000;
+    $buckets = [];
+    for ($page = 0; $page < $pages; $page++) {
+        $series = $unifi_connection->custom_api_request('/v2/api/stats/recent/series?period=' . $periods[$mode]
+            . '&end=' . $end
+            . '&schema=wanBySite'
+            . '&projection=' . rawurlencode('values(rxBytes,txBytes)')
+            . '&filter=' . rawurlencode("siteId.eq('" . $site_uuid . "')"));
+        if (!is_array($series)) return false;
+
+        $oldest = $end;
+        foreach ($series as $key) {
+            foreach ((isset($key->series) ? $key->series : []) as $bucket) {
+                $ts = $bucket->timestamp;
+                // Consecutive windows can share a bucket at the edge; keep the fuller copy
+                if (!isset($buckets[$ts]) || $bucket->duration > $buckets[$ts]->duration) $buckets[$ts] = $bucket;
+                $oldest = min($oldest, $ts);
+            }
+        }
+        if ($oldest == $end) break;  // nothing older: before the upgrade to Network 11
+        $end = $oldest;
+    }
 
     $rows = [];
-    foreach ($series as $key) {
-        foreach ((isset($key->series) ? $key->series : []) as $bucket) {
-            $time = $bucket->timestamp;
-            if ($mode == 'daily') $time = strtotime(date('Y-m-d', $time / 1000)) * 1000;
-            // Month buckets start at local midnight; the mid-month point gives the right UTC month label in any timezone
-            if ($mode == 'monthly') $time += (int)($bucket->duration / 2);
-            if (!isset($rows[$time])) $rows[$time] = ['time' => $time, 'wan-rx_bytes' => 0, 'wan-tx_bytes' => 0];
-            $rows[$time]['wan-rx_bytes'] += isset($bucket->rxBytes) ? $bucket->rxBytes : 0;
-            $rows[$time]['wan-tx_bytes'] += isset($bucket->txBytes) ? $bucket->txBytes : 0;
-        }
+    foreach ($buckets as $ts => $bucket) {
+        $time = $ts;
+        if ($mode == 'daily') $time = strtotime(date('Y-m-d', $ts / 1000)) * 1000;
+        // Mid-month keeps the front end's UTC month label right in any time zone
+        if ($mode == 'monthly') $time = strtotime(date('Y-m-15', $ts / 1000)) * 1000;
+        if (!isset($rows[$time])) $rows[$time] = ['time' => $time, 'wan-rx_bytes' => 0, 'wan-tx_bytes' => 0];
+        $rows[$time]['wan-rx_bytes'] += isset($bucket->rxBytes) ? $bucket->rxBytes : 0;
+        $rows[$time]['wan-tx_bytes'] += isset($bucket->txBytes) ? $bucket->txBytes : 0;
     }
     ksort($rows);
     return array_values($rows);
@@ -129,6 +136,10 @@ if (!empty($mode))
         elseif (empty($unifi_api_data) && $unifi_connection->get_last_error_message())
         {
             echo json_encode([['error' => 'The UniFi Network controller returned an error: ' . $unifi_connection->get_last_error_message()]]);
+        }
+        elseif (empty($unifi_api_data) && $is_modern)
+        {
+            echo '[{"error":"The UniFi Network controller returned an unexpected reply to the statistics request. Set $debug=TRUE in config.php to see it."}]';
         }
         elseif (empty($unifi_api_data))
         {
