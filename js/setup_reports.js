@@ -1,4 +1,4 @@
-var version = "0.3";
+var version = "0.4";
 var scaleRX = "MB";
 var scaleTX = "MB";
 var scaleTotal = "MB";
