@@ -17,8 +17,14 @@ function fetch_modern_wan_stats($unifi_connection, $site_id, $mode)
         'minutes' => 'period=DAY',                                // 5-minute buckets
         'hourly'  => 'period=WEEK',                               // hourly buckets
         'daily'   => 'period=MONTH',                              // 8-hour buckets
-        'monthly' => 'start=' . ($now - 365 * 24 * 3600 * 1000),  // calendar-month buckets (Network 11.0.89+)
     ];
+    if ($mode == 'monthly') {
+        // Calendar-month buckets (Network 11.0.89+) must start at midnight on the 1st in the controller's time zone, or the query is rejected
+        $sysinfo = $unifi_connection->stat_sysinfo();
+        $tz = @timezone_open(!empty($sysinfo[0]->timezone) ? $sysinfo[0]->timezone : '') ?: timezone_open(date_default_timezone_get());
+        $first = new DateTime('first day of this month midnight', $tz);
+        $windows['monthly'] = 'start=' . ($first->modify('-11 months')->getTimestamp() * 1000);
+    }
     if (!isset($windows[$mode])) return false;
 
     // The series filter needs the site _id, not the short name in config.php
@@ -112,6 +118,10 @@ if (!empty($mode))
         elseif (is_array($unifi_api_data) && count($unifi_api_data) == 0)
         {
             echo '[{"error":"The UniFi Network controller returned no WAN statistics for this time range. On UniFi Network 11 or newer, statistics history starts at the upgrade to 11, so check back later."}]';
+        }
+        elseif (empty($unifi_api_data) && $unifi_connection->get_last_error_message())
+        {
+            echo json_encode([['error' => 'The UniFi Network controller returned an error: ' . $unifi_connection->get_last_error_message()]]);
         }
         elseif (empty($unifi_api_data))
         {

@@ -8,6 +8,7 @@ eval($m[0]);
 date_default_timezone_set('America/Chicago');
 class Stub {
     public $paths = [];
+    function stat_sysinfo() { return [(object)['timezone'=>'America/Chicago']]; }
     function list_sites() { return [(object)['name'=>'other','_id'=>'x'], (object)['name'=>'default','_id'=>'abc123']]; }
     function custom_api_request($p) {
         $this->paths[] = $p;
@@ -29,4 +30,8 @@ assert(strpos($c->paths[0], "period=MONTH") !== false && strpos($c->paths[0], ra
 assert(count(fetch_modern_wan_stats($c, 'default', 'hourly')) == 4);
 assert(fetch_modern_wan_stats($c, 'nosuchsite', 'daily') === false);
 assert(fetch_modern_wan_stats($c, 'default', 'bogus') === false);
+fetch_modern_wan_stats($c, 'default', 'monthly');
+preg_match('/start=(\d+)/', end($c->paths), $sm);
+$start = (new DateTime('@' . ($sm[1] / 1000)))->setTimezone(new DateTimeZone('America/Chicago'));
+assert($start->format('d H:i:s') == '01 00:00:00');  // controller rejects month buckets not aligned to its local midnight
 echo "selfcheck OK\n";
